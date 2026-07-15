@@ -22,6 +22,7 @@ A lightweight Nuke utility that enables **Translate (T)**, **Rotate (R)** and **
 1. Copy `PointTracker.py` to your `.nuke` directory.
 2. Add the provided code to your `menu.py`.
 3. Restart Nuke.
+4. YouTube: https://youtu.be/qPnHNZYGaUg
 
 ---
 
