@@ -1,0 +1,150 @@
+# -------------------------------------------------------
+# PointTracker.py  (v2.1)
+# Created by Nikhil Artworks
+# Universal TRS Interface
+# Compatible: Nuke 15, 16, 17, 18+
+# -------------------------------------------------------
+
+import nuke
+import re
+
+def _create_backup(node):
+    """Full duplicate of the node to preserve all data."""
+    backup_name = node.name() + "_Backup"
+    for n in nuke.allNodes():
+        if n.name() == backup_name:
+            return n, False
+
+    # Select only current node
+    for n in nuke.selectedNodes():
+        n.setSelected(False)
+    node.setSelected(True)
+
+    try:
+        nuke.nodeCopy("%clipboard%")
+        pasted = nuke.nodePaste("%clipboard%")
+        if isinstance(pasted, list):
+            pasted = pasted[0] if pasted else None
+        if pasted is None:
+            node.setSelected(True)
+            return None, False
+
+        pasted.setName(backup_name)
+        try:
+            pasted["label"].setValue("AUTO BACKUP")
+            pasted["tile_color"].setValue(0x5A5A5AFF)
+            pasted.setXYpos(node.xpos() + 160, node.ypos())
+        except Exception:
+            pass
+
+        pasted.setSelected(False)
+        node.setSelected(True)
+        return pasted, True
+    except Exception as e:
+        print("Backup failed:", e)
+        node.setSelected(True)
+        return None, False
+
+
+def _enable_tracker4(node):
+    """Robust TRS Enable for Tracker4 (Nuke/Mocha/CornerPin)."""
+    knob = node["tracks"]
+    try:
+        data = str(knob.toScript())
+    except Exception:
+        return False, "Tracker4: data padha nahi ja saka."
+
+    if not data or not data.strip():
+        return False, "Tracker4: track data khali hai."
+
+    # FLEXIBLE REGEX:
+    # Matches any 2 offset blocks (curve K, simple curve, or number)
+    # followed by 3 toggle flags (0, 1, or empty {})
+    pattern = re.compile(
+        r'((?:\{curve\s+K[^}]*\}|\{curve[^}]*\}|[0-9.+-]+|{})\s+' # offset_x
+        r'(?:\{curve\s+K[^}]*\}|\{curve[^}]*\}|[0-9.+-]+|{})\s+)' # offset_y
+        r'([01]|{})\s+([01]|{})\s+([01]|{})',                    # T R S
+        re.DOTALL
+    )
+
+    new_data, fixed = pattern.subn(r'\g<1>1 1 1', data)
+
+    if fixed == 0:
+        return False, "Tracker4: TRS toggles nahi mile (format alag hai)."
+
+    try:
+        knob.fromScript(new_data)
+    except Exception as e:
+        return False, "Tracker4: data update fail -> %s" % e
+
+    return True, "Tracker4: %d track(s) par T / R / S ON ho gaye." % fixed
+
+
+def _enable_tracker3(node):
+    """Enable TRS for Tracker3 (Silhouette)."""
+    knobs = node.knobs()
+    count = 0
+    for i in range(1, 9):
+        if ("track%d" % i) not in knobs:
+            continue
+        enable_k = "enable%d" % i
+        usefor_k = "use_for%d" % i
+        if enable_k in knobs:
+            try:
+                node[enable_k].setValue(True)
+            except Exception: pass
+        if usefor_k in knobs:
+            for val in ("all", "T R S", "1 1 1", 7):
+                try:
+                    node[usefor_k].setValue(val)
+                    break
+                except Exception: continue
+        count += 1
+    if count == 0:
+        return False, "Tracker3: track knobs nahi mile."
+    return True, "Tracker3: %d track(s) par TRS set kiya." % count
+
+
+def enableTRS():
+    try:
+        node = nuke.selectedNode()
+    except ValueError:
+        nuke.message("Pehle koi Tracker node select karo!")
+        return
+
+    cls = node.Class()
+    nuke.Undo.begin("Enable TRS")
+
+    try:
+        # Auto Backup
+        _create_backup(node)
+
+        if cls == "Tracker4":
+            ok, msg = _enable_tracker4(node)
+        elif cls == "Tracker3":
+            ok, msg = _enable_tracker3(node)
+        else:
+            # Fallback for unknown node types with common knobs
+            if "tracks" in node.knobs():
+                ok, msg = _enable_tracker4(node)
+            elif "track1" in node.knobs():
+                ok, msg = _enable_tracker3(node)
+            else:
+                ok, msg = False, "Unsupported tracker type: %s" % cls
+
+        if ok:
+            nuke.message("Done!")
+        else:
+            nuke.message(msg)
+
+    except Exception as e:
+        nuke.message("Error: %s" % e)
+    finally:
+        nuke.Undo.end()
+
+# Aliases for menu support
+enable_trs_universal = enableTRS
+universal_enable_trs = enableTRS
+
+if __name__ == "__main__":
+    enableTRS()
